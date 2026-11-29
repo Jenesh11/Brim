@@ -86,10 +86,15 @@ jobs:
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security import "$RUNNER_TEMP/brim-signing.p12" -k "$KEYCHAIN" -P "$SIGNING_PASSWORD" -T /usr/bin/codesign -f pkcs12 >/dev/null
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          # codesign finds the private key only in keychains on the search list.
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           rm -f "$RUNNER_TEMP/brim-signing.p12"
           IDENTITY="$(security find-certificate -a -Z "$KEYCHAIN" | awk '/SHA-1 hash:/ { print $3; exit }')"
-          if [[ -z "$IDENTITY" ]]; then
-            echo "::error::The signing identity didn't import."
+          # A usable identity is the certificate plus its private key (it's self-signed,
+          # so "not trusted" is expected here).
+          security find-identity -p codesigning "$KEYCHAIN" | tee identities.txt
+          if [[ -z "$IDENTITY" ]] || ! grep -q "$IDENTITY" identities.txt; then
+            echo "::error::The signing identity didn't import with its private key."
             exit 1
           fi
           echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
