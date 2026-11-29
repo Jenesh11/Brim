@@ -106,7 +106,12 @@ final class UpdateService {
     var statusText: String {
         switch phase {
         case .idle, .upToDate:
-            if let lastChecked { return "You're up to date. Checked \(BrimFormat.age(of: lastChecked))." }
+            if let lastChecked {
+                let when = Date().timeIntervalSince(lastChecked) < 60
+                    ? "just now"
+                    : RelativeDateTimeFormatter().localizedString(for: lastChecked, relativeTo: Date())
+                return "You're up to date. Checked \(when)."
+            }
             return "Brim checks for updates by itself."
         case .checking: return "Checking for updates…"
         case .available(let release, let reason): return "Brim \(release.version) is available. \(reason)"
