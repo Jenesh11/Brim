@@ -27,5 +27,8 @@ let package = Package(
             dependencies: ["BrimCore"],
             path: "Tests/BrimCoreTests"
         ),
-    ]
+    ],
+    // BrimCore and the tests use Swift 6; the app target opts into Swift 5 mode. Listing
+    // both lets older SwiftPM versions (Xcode 16) accept the app target's setting.
+    swiftLanguageModes: [.v6, .v5]
 )
