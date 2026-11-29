@@ -2,6 +2,13 @@
 
 Each version's section here becomes its release notes on GitHub.
 
+## 1.1.1 — 2026-11-30
+
+- The first release signed with Brim's own signing identity. From here on, macOS keeps Screen
+  Recording, Accessibility and Full Disk Access through every update, and Brim only installs
+  updates signed the same way.
+- Settings › About says when Brim last checked for updates in words ("3 minutes ago").
+
 ## 1.1.0 — 2026-11-30
 
 Notifications from every app, a microphone mute that holds, privacy when you share your screen,
