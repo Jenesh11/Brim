@@ -24,21 +24,33 @@ struct VisualEffectBlur: NSViewRepresentable {
 extension View {
     /// Liquid Glass in a shape on macOS 26 and later; a frosted behind-window blur on
     /// earlier versions. `clear` is the more transparent variant.
+    ///
+    /// The Liquid Glass API needs the macOS 26 SDK (Xcode 26, Swift 6.2); with older
+    /// toolchains Brim builds the frosted fallback only.
     @ViewBuilder
     func liquidGlass<S: Shape>(in shape: S, clear: Bool = false, tint: Color? = nil, interactive: Bool = false) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26, *) {
             self.glassEffect(Self.glass(clear: clear, tint: tint, interactive: interactive), in: shape)
         } else {
-            self.background {
-                ZStack {
-                    VisualEffectBlur(material: clear ? .underWindowBackground : .hudWindow)
-                    if let tint { tint.opacity(0.25) }
-                }
-                .clipShape(shape)
+            frostedGlass(in: shape, clear: clear, tint: tint)
+        }
+        #else
+        frostedGlass(in: shape, clear: clear, tint: tint)
+        #endif
+    }
+
+    private func frostedGlass<S: Shape>(in shape: S, clear: Bool, tint: Color?) -> some View {
+        background {
+            ZStack {
+                VisualEffectBlur(material: clear ? .underWindowBackground : .hudWindow)
+                if let tint { tint.opacity(0.25) }
             }
+            .clipShape(shape)
         }
     }
 
+    #if compiler(>=6.2)
     @available(macOS 26, *)
     private static func glass(clear: Bool, tint: Color?, interactive: Bool) -> Glass {
         var glass: Glass = clear ? .clear : .regular
@@ -46,6 +58,7 @@ extension View {
         if interactive { glass = glass.interactive() }
         return glass
     }
+    #endif
 }
 
 /// What fills the notch shape: solid black, or Liquid Glass with a dark tint so white
