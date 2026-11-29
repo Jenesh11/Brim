@@ -14,6 +14,11 @@
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-black">
   <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-orange">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
+  <a href="https://github.com/Jenesh11/Brim/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Jenesh11/Brim?label=download&color=ff5f7a"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Jenesh11/Brim/releases/latest"><b>⬇︎ Download Brim for macOS</b></a> — free, for Apple silicon and Intel, macOS 14 or later
 </p>
 
 <p align="center">
@@ -21,8 +26,8 @@
   <a href="#watch-the-tour"><b>▶ Watch the 90-second tour (with sound)</b></a>
 </p>
 
-> **Status:** v0.3, early but full-featured. Twenty-one tabs, live activities, Liquid Glass, an
-> album-art lock screen and a keep-awake coffee cup all work today. See the
+> **Status:** 1.0 — twenty-one tabs, live activities, Liquid Glass, an album-art lock screen and a
+> keep-awake coffee cup. See the [changelog](CHANGELOG.md) and the
 > [feature map](docs/FEATURE_MAP.md) for what's next.
 
 ## Watch the tour
@@ -120,7 +125,16 @@ Settings and About. Global shortcuts: **⌃⌥N** toggles the notch, **⌃⌥V**
 
 ---
 
-## Install and build
+## Install
+
+1. Download **Brim-x.y.z.dmg** from the [latest release](https://github.com/Jenesh11/Brim/releases/latest),
+   open it and drag **Brim** to **Applications**.
+2. Open Brim. It isn't notarized by Apple yet, so the first time macOS says it can't verify it:
+   open **System Settings › Privacy & Security**, scroll down and click **Open Anyway** next to
+   Brim. (Or run `xattr -dr com.apple.quarantine /Applications/Brim.app` in Terminal.)
+3. Hover the notch to start. Turn on **Open Brim at login** in Settings › General to keep it around.
+
+## Build from source
 
 Requirements: **macOS 14 Sonoma or later** and **Xcode 16 or later** (Swift 6 toolchain).
 

@@ -1,0 +1,43 @@
+# Changelog
+
+Each version's section here becomes its release notes on GitHub.
+
+## 1.0.0 — 2026-11-30
+
+The first public release: your MacBook's notch, filled to the brim.
+
+### The notch
+- Hover to peek at a mini player, click to open the full panel; springy animations with four
+  motion profiles, trackpad swipes, ⌘1–⌘9 tab shortcuts and a pin to keep it open.
+- **Black, Liquid Glass or clear glass**, with a tint for legibility and a rim of light.
+- Works on Macs without a notch too, as a pill at the top of the screen.
+
+### Twenty-one tabs
+- **Home**, **Now Playing** (synced lyrics, output picker, favourites), **Timer** (countdown,
+  stopwatch, Pomodoro), **Shelf**, **Clipboard** and **Quick Settings**.
+- **Calendar** with a month grid and natural-language quick add ("lunch tomorrow 1pm @Work"),
+  **Reminders**, **To-Do**, **Notes** (saved to Apple Notes) and **Focus** modes.
+- **Calculator** (percentages, functions, units and live currency rates), **Emoji** (typed straight
+  into the app you're using), **Quick Search** with ten engines, **Translate** (instant online, or
+  private on-device) and a **Launcher** for your apps.
+- **Terminal** — a real shell with colours and history — a **Teleprompter** that scrolls under the
+  camera and can follow your voice, **AI Usage** for Claude Code and Codex, **Apps & Updates** with
+  a cache cleaner, and **Notifications**.
+- Pin your favourites to the tab bar; everything else is one click away in the tab grid.
+
+### Live activities on the closed notch
+- Album art and an equaliser while music plays, track changes, timers, volume, charging and
+  battery notices, screen recording, Camera Guard alerts and mirrored notifications.
+
+### Lock screen
+- While music plays, the album art becomes the lock-screen wallpaper, with Liquid Glass
+  Now Playing and Battery cards under the clock. Your own wallpaper comes back when you unlock.
+
+### Menu bar
+- A coffee cup: click to keep your Mac and display awake, right-click for timed sessions and the
+  rest of Brim.
+
+### Under the hood
+- Native Swift and SwiftUI, a universal app for Apple silicon and Intel, macOS 14 or later.
+- Everything stays on your Mac, except what you ask for online: weather, lyrics, exchange rates and
+  online translation.

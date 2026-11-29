@@ -54,3 +54,10 @@ Lock-screen events (lock, unlock, windows shown) are logged to
 
 `BRIM_SNAPSHOT_TABS=aiUsage,terminal` limits `--snapshot` to some tabs and `BRIM_SNAPSHOT_WAIT=5`
 waits longer on each. Renders are offscreen, so Liquid Glass and a few symbols don't appear in them.
+
+## Releasing
+
+1. Add a section for the new version at the top of `CHANGELOG.md` and put the number in `VERSION`.
+2. Commit, then tag and push: `git tag v1.2.3 && git push origin main v1.2.3`.
+3. The **Release** workflow tests, builds the universal app and publishes a GitHub Release with
+   `Brim-1.2.3.dmg`, a zip and checksums. It can also be started from the Actions tab.

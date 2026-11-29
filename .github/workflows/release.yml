@@ -1,0 +1,138 @@
+name: Release
+
+# Publishes a GitHub Release with Brim.app as a DMG and a zip.
+#
+#   Tag a version:   git tag v1.0.0 && git push origin v1.0.0
+#   Or run it from the Actions tab ("Release" → "Run workflow") with a version number.
+#
+# The tag must match the VERSION file. Release notes come from that version's section
+# of CHANGELOG.md.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, for example 1.0.1"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the build number is the commit count
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app || true
+
+      - name: Work out the version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            FILE_VERSION="$(tr -d '[:space:]' < VERSION)"
+            if [[ "$VERSION" != "$FILE_VERSION" ]]; then
+              echo "::error::Tag v$VERSION doesn't match the VERSION file ($FILE_VERSION). Update VERSION, commit, and tag again."
+              exit 1
+            fi
+          else
+            VERSION="${INPUT_VERSION#v}"
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$VERSION' isn't a version like 1.2.3"
+            exit 1
+          fi
+          echo "$VERSION" > VERSION
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Releasing Brim $VERSION (build $(git rev-list --count HEAD))"
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee test.log || {
+            grep -E "error:|✘" test.log | sort -u | head -25 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+
+      - name: Build Brim.app (Apple silicon and Intel)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -o pipefail
+          ARCHS="arm64 x86_64" ./Scripts/build-app.sh 2>&1 | tee build.log || {
+            grep -E "error:" build.log | sort -u | head -25 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          lipo -archs dist/Brim.app/Contents/MacOS/Brim
+
+      - name: Package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ./Scripts/make-dmg.sh
+          cd dist
+          ditto -c -k --sequesterRsrc --keepParent Brim.app "Brim-$VERSION.zip"
+          shasum -a 256 "Brim-$VERSION.dmg" "Brim-$VERSION.zip" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Write the release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # This version's section of CHANGELOG.md (between its heading and the next one).
+          awk -v version="$VERSION" '
+            /^## / { inside = ($2 == version) ; next }
+            inside { print }
+          ' CHANGELOG.md > notes.md
+          if [[ ! -s notes.md ]]; then
+            echo "Brim $VERSION." > notes.md
+          fi
+          cat >> notes.md <<EOF
+
+          ## Install
+
+          1. Download **Brim-$VERSION.dmg** below, open it and drag **Brim** to **Applications**.
+          2. Open Brim. It's free and open source but not yet notarized by Apple, so the first time
+             macOS says it can't verify it: open **System Settings › Privacy & Security**, scroll down
+             and click **Open Anyway** next to Brim, then confirm.
+             Or, in Terminal: \`xattr -dr com.apple.quarantine /Applications/Brim.app\`
+          3. Brim lives in the notch and the menu bar (the coffee cup). Hover the notch to start.
+
+          Needs macOS 14 Sonoma or later. Runs natively on Apple silicon and Intel.
+          Liquid Glass needs macOS 26; earlier versions get a frosted-glass look instead.
+
+          Checksums (SHA-256) are in **SHA256SUMS.txt**.
+          EOF
+          cat notes.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          PRERELEASE=""
+          [[ "$VERSION" == *-* ]] && PRERELEASE="--prerelease"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            # Re-running for an existing release replaces its files and notes.
+            gh release upload "v$VERSION" dist/Brim-"$VERSION".dmg dist/Brim-"$VERSION".zip dist/SHA256SUMS.txt --clobber
+            gh release edit "v$VERSION" --notes-file notes.md --title "Brim $VERSION"
+          else
+            gh release create "v$VERSION" \
+              dist/Brim-"$VERSION".dmg dist/Brim-"$VERSION".zip dist/SHA256SUMS.txt \
+              --title "Brim $VERSION" \
+              --notes-file notes.md \
+              --target "$GITHUB_SHA" \
+              $PRERELEASE
+          fi
