@@ -17,13 +17,19 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/brim-demo.mp4"><img src="docs/media/brim-preview.gif" width="760" alt="Brim in action: the mini player, the calculator, Liquid Glass"></a><br>
-  <a href="docs/media/brim-demo.mp4"><b>▶ Watch the 90-second tour (with sound)</b></a>
+  <a href="#watch-the-tour"><img src="docs/media/brim-preview.gif" width="760" alt="Brim in action: the mini player, the calculator, Liquid Glass"></a><br>
+  <a href="#watch-the-tour"><b>▶ Watch the 90-second tour (with sound)</b></a>
 </p>
 
 > **Status:** v0.3, early but full-featured. Twenty-one tabs, live activities, Liquid Glass, an
 > album-art lock screen and a keep-awake coffee cup all work today. See the
 > [feature map](docs/FEATURE_MAP.md) for what's next.
+
+## Watch the tour
+
+https://github.com/user-attachments/assets/0bc9a5ca-b85b-43f4-977c-b00d0706f843
+
+A full-quality copy is in [`docs/media/brim-demo.mp4`](docs/media/brim-demo.mp4).
 
 ## Screenshots
 

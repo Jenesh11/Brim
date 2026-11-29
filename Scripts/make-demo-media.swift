@@ -2,6 +2,7 @@
 //
 //   swiftc -O Scripts/make-demo-media.swift -o /tmp/demo-media
 //   /tmp/demo-media video  raw.mov music.wav out.mp4         # 1280×720 H.264 with the music
+//   /tmp/demo-media compact out.mp4 small.mp4 kbps             # re-encode at a set video bitrate
 //   /tmp/demo-media stills out.mp4 folder [crop=x,y,w,h] t1 t2 … # PNG frames at those seconds
 //   /tmp/demo-media gif    out.mp4 out.gif width fps [crop=x,y,w,h] a-b c-d …  # GIF from time ranges
 import AVFoundation
@@ -44,11 +45,78 @@ func makeVideo(raw: URL, music: URL, output: URL) async throws {
     mix.inputParameters = [parameters]
 
     try? FileManager.default.removeItem(at: output)
-    guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPreset1280x720) else { fail("no export session") }
+    guard let export = AVAssetExportSession(asset: composition, presetName: ProcessInfo.processInfo.environment["DEMO_PRESET"] ?? AVAssetExportPreset1280x720) else { fail("no export session") }
     export.audioMix = mix
     export.shouldOptimizeForNetworkUse = true
     try await export.export(to: output, as: .mp4)
     print("✓ \(output.path) — \(Int(length.seconds))s")
+}
+
+/// Re-encodes a finished video at a fixed H.264 bitrate (for size-capped uploads).
+func compact(_ input: URL, to output: URL, kbps: Int) async throws {
+    let asset = AVURLAsset(url: input)
+    guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else { fail("no video") }
+    let audioTrack = try await asset.loadTracks(withMediaType: .audio).first
+    let size = try await videoTrack.load(.naturalSize)
+
+    let reader = try AVAssetReader(asset: asset)
+    let videoOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+    reader.add(videoOutput)
+    var audioOutput: AVAssetReaderTrackOutput?
+    if let audioTrack {
+        let output = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM])
+        reader.add(output)
+        audioOutput = output
+    }
+
+    try? FileManager.default.removeItem(at: output)
+    let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
+    writer.shouldOptimizeForNetworkUse = true
+    let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.h264,
+        AVVideoWidthKey: Int(size.width),
+        AVVideoHeightKey: Int(size.height),
+        AVVideoCompressionPropertiesKey: [
+            AVVideoAverageBitRateKey: kbps * 1000,
+            AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+            AVVideoMaxKeyFrameIntervalKey: 240,
+        ],
+    ])
+    videoInput.expectsMediaDataInRealTime = false
+    writer.add(videoInput)
+    var audioInput: AVAssetWriterInput?
+    if audioOutput != nil {
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: 2, AVSampleRateKey: 44_100, AVEncoderBitRateKey: 128_000,
+        ])
+        writer.add(input)
+        audioInput = input
+    }
+
+    reader.startReading()
+    writer.startWriting()
+    writer.startSession(atSourceTime: .zero)
+    let group = DispatchGroup()
+    func pump(_ input: AVAssetWriterInput, _ output: AVAssetReaderTrackOutput, _ label: String) {
+        group.enter()
+        let queue = DispatchQueue(label: label)
+        input.requestMediaDataWhenReady(on: queue) {
+            while input.isReadyForMoreMediaData {
+                guard let buffer = output.copyNextSampleBuffer() else {
+                    input.markAsFinished()
+                    group.leave()
+                    return
+                }
+                input.append(buffer)
+            }
+        }
+    }
+    pump(videoInput, videoOutput, "video")
+    if let audioInput, let audioOutput { pump(audioInput, audioOutput, "audio") }
+    await withCheckedContinuation { continuation in group.notify(queue: .global()) { continuation.resume() } }
+    await writer.finishWriting()
+    guard writer.status == .completed else { fail("compact failed: \(String(describing: writer.error))") }
+    print("✓ \(output.path)")
 }
 
 func writePNG(_ image: CGImage, to url: URL, width: Int? = nil) {
@@ -122,6 +190,8 @@ Task {
         switch arguments[1] {
         case "video":
             try await makeVideo(raw: URL(fileURLWithPath: arguments[2]), music: URL(fileURLWithPath: arguments[3]), output: URL(fileURLWithPath: arguments[4]))
+        case "compact":
+            try await compact(URL(fileURLWithPath: arguments[2]), to: URL(fileURLWithPath: arguments[3]), kbps: Int(arguments[4]) ?? 800)
         case "stills":
             let crop = arguments.first { $0.hasPrefix("crop=") }.map { value -> CGRect in
                 let n = value.dropFirst(5).split(separator: ",").compactMap { Double($0) }
