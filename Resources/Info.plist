@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Brim</string>
+	<key>CFBundleExecutable</key>
+	<string>Brim</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.brim.Brim</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Brim</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Brim is open source under the MIT License.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Brim controls Music and Spotify when system-wide Now Playing isn't available, favourites songs in Music, and switches Dark Mode from Quick Settings.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Brim listens only while you ask it to identify a song, or while voice pacing follows you in the teleprompter. Audio is never saved.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Brim shows a camera mirror on the Home tab when you tap it. Nothing is recorded or saved.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Brim uses your approximate location for the weather on the Home tab.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Brim uses your approximate location for the weather on the Home tab.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Brim shows your next events on the Home tab. It never changes your calendars.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Brim shows your reminders in the notch, adds the ones you type and ticks them off when you do.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Brim shows your reminders in the notch, adds the ones you type and ticks them off when you do.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Brim shows your next events on the Home tab. It never changes your calendars.</string>
+</dict>
+</plist>

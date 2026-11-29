@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Controls Music/Spotify (fallback media source) and System Events (Dark Mode). -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+	<!-- Song identification listens to the microphone on request. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<!-- The camera mirror on the Home tab. -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
+	<!-- Weather for your location. -->
+	<key>com.apple.security.personal-information.location</key>
+	<true/>
+	<!-- Next events on the Home tab. -->
+	<key>com.apple.security.personal-information.calendars</key>
+	<true/>
+</dict>
+</plist>
