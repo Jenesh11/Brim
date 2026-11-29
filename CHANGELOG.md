@@ -2,6 +2,48 @@
 
 Each version's section here becomes its release notes on GitHub.
 
+## 1.1.0 — 2026-11-30
+
+Notifications from every app, a microphone mute that holds, privacy when you share your screen,
+and updates that install themselves.
+
+### Notifications from every app
+- WhatsApp, Discord, Messages, Mail, Slack — every app's notifications now appear on the notch the
+  moment they arrive. Brim reads the banners macOS shows (with Accessibility), so it works without
+  Full Disk Access and follows your Focus the way macOS's banners do.
+- A new design: the app's icon and name either side of the camera, the sender in bold and the
+  message on two lines below. Click it to open the conversation itself.
+- The Notifications tab keeps them, and Full Disk Access (optional) adds history from before Brim
+  started.
+
+### Permissions that stick
+- Clicking **Allow** for Screen Recording, Accessibility or Full Disk Access now works even when
+  System Settings already shows Brim switched on: Brim clears the stale entry left by an older
+  build, asks again, and watches until you switch it on. Screen Recording then offers
+  **Relaunch Brim**, because macOS only hands it over at launch.
+- Releases are now signed with one stable identity, so macOS keeps Brim's permissions through
+  every update. (One last time after installing 1.1.0: allow Screen Recording and Accessibility
+  in Settings › General.)
+
+### Microphone mute that really mutes
+- The mic button in the notch and Quick Settings now mutes every microphone — built-in, headset,
+  USB — not just the default one, so Discord, Zoom, Meet and FaceTime hear nothing whichever mic
+  they use.
+- While muted, Brim puts the mute back if an app turns the input volume up again, and mutes
+  microphones you plug in. The mute survives Brim restarting; unmuting restores each mic's volume.
+
+### Private when you share your screen
+- The notch, its popovers and the lock-screen widgets are now left out of screen sharing,
+  recordings and screenshots by default. Turn on **Show Brim when sharing your screen** in
+  Settings › General to let people see it.
+
+### Automatic updates
+- Brim checks its GitHub releases every few hours, downloads a new version in the background,
+  verifies its checksum and signature, and installs it when you step away for a minute or when it
+  quits, then reopens — no clicks. The notch tells you when an update is on the way and what
+  changed afterwards. **Check Now**, release notes and the switches are in Settings › About, and
+  **Check for Updates…** is in the menu bar menu.
+
 ## 1.0.0 — 2026-11-30
 
 The first public release: your MacBook's notch, filled to the brim.

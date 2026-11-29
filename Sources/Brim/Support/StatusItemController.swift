@@ -133,6 +133,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(MenuAction("Settings…", symbol: "gearshape", key: ",") { [weak self] in self?.env.showSettings() })
         menu.addItem(MenuAction("About Brim", symbol: "info.circle", key: "") { [weak self] in self?.env.showSettings(.about) })
+        if case .ready(let release) = env.updates.phase {
+            menu.addItem(MenuAction("Restart to Update to \(release.version)", symbol: "arrow.triangle.2.circlepath", key: "") { [weak self] in
+                self?.env.updates.install()
+            })
+        } else {
+            menu.addItem(MenuAction("Check for Updates…", symbol: "arrow.down.circle", key: "") { [weak self] in
+                self?.env.updates.check(userInitiated: true)
+                self?.env.showSettings(.about)
+            })
+        }
         menu.addItem(.separator())
         menu.addItem(MenuAction("Quit Brim", symbol: "power", key: "q") { [weak self] in self?.env.quit() })
         return menu

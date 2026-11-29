@@ -11,7 +11,14 @@ final class AppSettings {
 
     var showMenuBarIcon: Bool = Prefs.value("showMenuBarIcon", true) { didSet { Prefs.set(showMenuBarIcon, "showMenuBarIcon") } }
     var display: DisplayChoice = Prefs.choice("display", .builtIn) { didSet { Prefs.set(display.rawValue, "display") } }
-    var hideFromScreenCapture: Bool = Prefs.value("hideFromScreenCapture", false) { didSet { Prefs.set(hideFromScreenCapture, "hideFromScreenCapture") } }
+    /// Off by default: screen sharing, recordings and screenshots leave the notch out,
+    /// so people watching your screen don't see it. (A new key, so earlier builds'
+    /// "hide from screen recordings: off" doesn't carry over.)
+    var showInScreenSharing: Bool = Prefs.value("showInScreenSharing", false) { didSet { Prefs.set(showInScreenSharing, "showInScreenSharing") } }
+    var hideFromScreenCapture: Bool {
+        get { !showInScreenSharing }
+        set { showInScreenSharing = !newValue }
+    }
     var hapticFeedback: Bool = Prefs.value("hapticFeedback", true) { didSet { Prefs.set(hapticFeedback, "hapticFeedback") } }
     var toggleHotKeyEnabled: Bool = Prefs.value("toggleHotKeyEnabled", true) { didSet { Prefs.set(toggleHotKeyEnabled, "toggleHotKeyEnabled") } }
     var clipboardHotKeyEnabled: Bool = Prefs.value("clipboardHotKeyEnabled", true) { didSet { Prefs.set(clipboardHotKeyEnabled, "clipboardHotKeyEnabled") } }
@@ -22,6 +29,10 @@ final class AppSettings {
     /// Clicking the menu-bar cup keeps the Mac awake (right-click opens the menu).
     var menuBarClickKeepsAwake: Bool = Prefs.value("menuBarClickKeepsAwake", true) { didSet { Prefs.set(menuBarClickKeepsAwake, "menuBarClickKeepsAwake") } }
     var caffeineKeepsDisplayOn: Bool = Prefs.value("caffeineKeepsDisplayOn", true) { didSet { Prefs.set(caffeineKeepsDisplayOn, "caffeineKeepsDisplayOn") } }
+    /// Look for a new release on GitHub every few hours.
+    var checkForUpdates: Bool = Prefs.value("checkForUpdates", true) { didSet { Prefs.set(checkForUpdates, "checkForUpdates") } }
+    /// Download new releases in the background and install them at a quiet moment.
+    var autoInstallUpdates: Bool = Prefs.value("autoInstallUpdates", true) { didSet { Prefs.set(autoInstallUpdates, "autoInstallUpdates") } }
     /// How long a click keeps the Mac awake, in minutes; 0 is until you click again.
     var caffeineDefaultMinutes: Int = Prefs.value("caffeineDefaultMinutes", 0) { didSet { Prefs.set(caffeineDefaultMinutes, "caffeineDefaultMinutes") } }
 
@@ -154,6 +165,8 @@ final class AppSettings {
     // MARK: Extras
 
     var notificationActivity: Bool = Prefs.value("notificationActivity", true) { didSet { Prefs.set(notificationActivity, "notificationActivity") } }
+    /// The Notifications tab's nudge to add Full Disk Access for history.
+    var notificationHistoryHint: Bool = Prefs.value("notificationHistoryHint", true) { didSet { Prefs.set(notificationHistoryHint, "notificationHistoryHint") } }
     var searchEngine: String = Prefs.value("searchEngine", "google") { didSet { Prefs.set(searchEngine, "searchEngine") } }
     var translateTarget: String = Prefs.value("translateTarget", Locale.current.language.languageCode?.identifier == "en" ? "es" : "en") { didSet { Prefs.set(translateTarget, "translateTarget") } }
     var translateSource: String = Prefs.value("translateSource", "") { didSet { Prefs.set(translateSource, "translateSource") } }

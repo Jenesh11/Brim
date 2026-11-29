@@ -5,9 +5,14 @@ Thanks for helping! Brim aims to be the smoothest notch app on the Mac, so the b
 
 ## Getting set up
 ```bash
+./Scripts/setup-signing.sh   # once per Mac
 make test   # unit tests
-make run    # build, sign ad hoc and launch dist/Brim.app
+make run    # build, sign and launch dist/Brim.app
 ```
+`setup-signing.sh` makes a self-signed code-signing identity in its own keychain in
+`~/.brim-signing`, and `build-app.sh` signs with it from then on. That keeps the app's designated
+requirement the same across builds, so macOS keeps Screen Recording, Accessibility and Full Disk
+Access instead of asking after every rebuild. Without it, builds are signed ad hoc.
 Quit any other notch app while testing, or the two notches will overlap.
 
 ## Where things go
@@ -44,7 +49,15 @@ dist/Brim.app/Contents/MacOS/Brim --open calculator      # open and pin the notc
 dist/Brim.app/Contents/MacOS/Brim --snapshot /tmp/brim   # render every tab to PNGs, then quit
 dist/Brim.app/Contents/MacOS/Brim --preview-lock [cards.png]        # show the lock-screen widgets (and render them)
 dist/Brim.app/Contents/MacOS/Brim --test-lock-wallpaper image.png    # swap the wallpaper in for six seconds
+dist/Brim.app/Contents/MacOS/Brim --snapshot-hud hud.png notification # render a sample notice (or short, update)
+dist/Brim.app/Contents/MacOS/Brim --install-update-when-ready         # install a found update at once
 ```
+
+To try the updater, build an older version into a folder named `Applications` and run it with
+`--install-update-when-ready`: `VERSION=0.9.0 ./Scripts/build-app.sh`, copy `dist/Brim.app` to
+`/tmp/try/Applications/`, and launch it. It finds the latest release, downloads and checks it,
+swaps itself out and reopens. A copy signed with the release identity only accepts updates signed
+the same way; an ad hoc copy accepts any validly signed Brim.
 
 The lock-screen widgets live in a window-server space at absolute level 400, just above the
 lock screen (300). `defaults write dev.brim.Brim lockSpaceLevel -int N` overrides it for testing.
@@ -57,7 +70,16 @@ waits longer on each. Renders are offscreen, so Liquid Glass and a few symbols d
 
 ## Releasing
 
+Releases are signed with Brim's identity from two repository secrets, `BRIM_SIGNING_P12` and
+`BRIM_SIGNING_PASSWORD`. `./Scripts/setup-signing.sh --github` uploads them from `~/.brim-signing`
+with the GitHub CLI. **Keep that folder safe and never change the identity:** installed copies only
+accept updates signed by it, and macOS ties permissions to it. Without the secrets, the workflow
+still releases, signed ad hoc, with a warning.
+
 1. Add a section for the new version at the top of `CHANGELOG.md` and put the number in `VERSION`.
 2. Commit, then tag and push: `git tag v1.2.3 && git push origin main v1.2.3`.
 3. The **Release** workflow tests, builds the universal app and publishes a GitHub Release with
-   `Brim-1.2.3.dmg`, a zip and checksums. It can also be started from the Actions tab.
+   `Brim-1.2.3.dmg`, a zip and checksums. It can also be started from the Actions tab, and running
+   it again for the same version replaces the files.
+4. Installed copies find it within a few hours and update themselves from the zip, after checking
+   it against `SHA256SUMS.txt` and the signature.

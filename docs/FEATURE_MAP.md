@@ -67,7 +67,9 @@ Legend: ✅ in Brim today · 🟡 partly · 🗺️ planned · ➖ out of scope 
 | Replace the system volume/brightness HUD | 🗺️ (needs media-key interception) |
 | Charging, unplugged, low-battery, fully-charged notices | ✅ |
 | Unlock animation | ✅ |
-| Notifications mirror | ✅ (needs Full Disk Access) |
+| Notifications mirror — every app, live, click to open the conversation | ✅ (Accessibility; Full Disk Access adds history) |
+| Microphone mute across every input device, enforced while muted | ✅ |
+| Hidden from screen sharing by default | ✅ |
 | Calls and messages | 🗺️ |
 | AirPods / Bluetooth connect + battery | 🗺️ |
 | Downloads progress, new screenshot island | 🗺️ |
@@ -98,10 +100,11 @@ Legend: ✅ in Brim today · 🟡 partly · 🗺️ planned · ➖ out of scope 
 | Tabs: show/hide and reorder | ✅ |
 | Live activities toggles | ✅ |
 | Timer, Shelf, Clipboard, Quick Settings, Lock Screen panes | ✅ |
-| Auto-update (Sparkle), localisation, iCloud sync of settings | 🗺️ |
+| Automatic updates from GitHub releases (checksum + signature checked) | ✅ |
+| Localisation, iCloud sync of settings | 🗺️ |
 
 ## Suggested next milestones
-1. **Distribution:** Developer ID signing + notarisation in CI, Sparkle updates, Homebrew cask.
+1. **Distribution:** Developer ID signing + notarisation in CI, Homebrew cask.
 2. **HUD replacement:** intercept volume/brightness keys (needs Accessibility) and hide the system HUD.
 3. **Bluetooth & AirPods** activity with battery levels.
 4. **Downloads and screenshots** activities.

@@ -93,7 +93,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .shelf: "Files parked on the notch."
         case .clipboard: "Clipboard history, its size, and what stays private."
         case .quickSettings: "The switches in the Quick Settings tab."
-        case .about: "Version, data and diagnostics."
+        case .about: "Version, updates, data and diagnostics."
         }
     }
 
@@ -144,7 +144,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     /// Extra words the sidebar search matches.
     var keywords: String {
         switch self {
-        case .general: "login startup permissions menu bar icon display screen recording hide time format 12 24 hello intro haptic"
+        case .general: "login startup permissions access allow relaunch full disk menu bar icon display screen recording sharing share zoom meet discord facetime hide show time format 12 24 hello intro haptic"
         case .appearance: "motion spring snappy calm bouncy gentle speed size shadow glow tint equaliser visualizer pill liquid glass material transparent clear black"
         case .behavior: "hover peek mini player open close collapse delay click outside drag shelf default tab"
         case .popups: "live activities volume hud charging battery unlock song banner timer camera guard microphone notifications mirror"
@@ -160,7 +160,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .shelf: "files drop airdrop"
         case .clipboard: "history copy paste pinned private password excluded"
         case .quickSettings: "switches caffeine mute dark mode"
-        case .about: "version reset data diagnostics"
+        case .about: "version update updates automatic install download github release new reset data diagnostics"
         }
     }
 
@@ -211,6 +211,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             .environment(env.weather)
             .environment(env.calendar)
             .environment(env.permissions)
+            .environment(env.updates)
             .environment(env.activities)
             .environment(navigation)
         let window = NSWindow(

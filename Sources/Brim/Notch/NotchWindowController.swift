@@ -96,6 +96,17 @@ final class NotchWindowController: NSObject {
 
         NotificationCenter.default.addObserver(self, selector: #selector(screenParametersChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activeSpaceChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        // Popovers from the notch (like the reminder list picker) get windows of their
+        // own; keep them out of screen sharing along with the notch.
+        NotificationCenter.default.addObserver(self, selector: #selector(popoverWillShow(_:)), name: NSPopover.willShowNotification, object: nil)
+    }
+
+    @objc private func popoverWillShow(_ notification: Notification) {
+        guard let popover = notification.object as? NSPopover else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            popover.contentViewController?.view.window?.sharingType = self.panel.sharingType
+        }
     }
 
     /// Development aid: renders the notch window to a PNG.

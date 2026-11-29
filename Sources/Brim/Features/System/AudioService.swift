@@ -3,8 +3,16 @@ import CoreAudio
 import Foundation
 import Observation
 
-/// Output volume and mute, and microphone mute, for the default devices. Notices volume
-/// changes made elsewhere (keyboard keys, Control Center) so the notch can show a HUD.
+/// Output volume and mute for the default output, and a microphone mute that holds for
+/// every app. Notices volume changes made elsewhere (keyboard keys, Control Center) so
+/// the notch can show a HUD.
+///
+/// Muting the microphone mutes every input device, not only the default one — apps like
+/// Discord and Zoom often record from a device of their own choosing — using each
+/// device's mute control and also zeroing its input volume. While muted, Brim watches
+/// those controls and puts them back if an app turns the volume up again ("automatically
+/// adjust microphone volume"), and mutes microphones plugged in later. The mute survives
+/// Brim restarting; unmuting restores each device's own volume.
 @MainActor
 @Observable
 final class AudioService {
@@ -39,15 +47,22 @@ final class AudioService {
 
     /// Called when the volume or mute changes from outside Brim.
     @ObservationIgnored var onExternalChange: ((Float, Bool) -> Void)?
+    /// Called when Brim mutes or unmutes the microphone.
+    @ObservationIgnored var onInputMuteChange: ((Bool) -> Void)?
 
     @ObservationIgnored private var outputDevice = AudioObjectID(kAudioObjectUnknown)
     @ObservationIgnored private var inputDevice = AudioObjectID(kAudioObjectUnknown)
     @ObservationIgnored private var outputListeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
     @ObservationIgnored private var systemListeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
+    @ObservationIgnored private var inputListeners: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
     @ObservationIgnored private var suppressHUDUntil = Date.distantPast
     @ObservationIgnored private var started = false
 
-    private static let savedInputVolumeKey = "audio.savedInputVolume"
+    private static let inputMutedKey = "audio.inputMuted"
+    private static let savedInputVolumesKey = "audio.savedInputVolumes"
+
+    /// Whether Brim is holding the microphones muted.
+    @ObservationIgnored private var holdsInputMute = Prefs.value(AudioService.inputMutedKey, false)
 
     func start() {
         guard !started else { return }
@@ -55,6 +70,7 @@ final class AudioService {
         listenToSystem()
         bindOutputDevice()
         bindInputDevice()
+        if holdsInputMute { applyInputMute() }
     }
 
     func stop() {
@@ -64,6 +80,7 @@ final class AudioService {
         }
         systemListeners.removeAll()
         removeOutputListeners()
+        removeInputListeners()
         started = false
     }
 
@@ -120,24 +137,143 @@ final class AudioService {
 
     func toggleInputMute() { setInputMuted(!isInputMuted) }
 
-    /// Mutes the microphone with the device's mute control, or by zeroing its input
-    /// volume when the device has none (as with many built-in microphones).
     func setInputMuted(_ muted: Bool) {
-        var muteAddress = Self.address(kAudioDevicePropertyMute, kAudioDevicePropertyScopeInput)
-        if Self.isSettable(inputDevice, &muteAddress) {
-            _ = Self.setUInt32(inputDevice, &muteAddress, muted ? 1 : 0)
+        holdsInputMute = muted
+        Prefs.set(muted, Self.inputMutedKey)
+        if muted {
+            applyInputMute()
         } else {
-            var volumeAddress = Self.address(kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeInput)
-            if muted {
-                let current = Self.getFloat(inputDevice, &volumeAddress) ?? 0.75
-                if current > 0 { UserDefaults.standard.set(current, forKey: Self.savedInputVolumeKey) }
-                _ = Self.setFloat(inputDevice, &volumeAddress, 0)
-            } else {
-                let saved = UserDefaults.standard.object(forKey: Self.savedInputVolumeKey) as? Float ?? 0.75
-                _ = Self.setFloat(inputDevice, &volumeAddress, max(0.1, saved))
-            }
+            removeInputListeners()
+            for device in Self.inputDevices() { unmute(device) }
         }
         isInputMuted = muted
+        onInputMuteChange?(muted)
+    }
+
+    /// Mutes every input device and keeps watching them.
+    private func applyInputMute() {
+        removeInputListeners()
+        for device in Self.inputDevices() {
+            silence(device, rememberVolume: true)
+            watchInput(device)
+        }
+        isInputMuted = true
+    }
+
+    /// Turns a device's mute on and its input volume down, on the main element and on
+    /// each channel, whichever the device offers.
+    private func silence(_ device: AudioObjectID, rememberVolume: Bool) {
+        var saved = Self.savedInputVolumes()
+        let uid = Self.deviceUID(device) ?? "\(device)"
+        var volumes = saved[uid] ?? [:]
+        for element in Self.inputElements(device) {
+            var mute = Self.address(kAudioDevicePropertyMute, kAudioDevicePropertyScopeInput, element)
+            if Self.isSettable(device, &mute), Self.getUInt32(device, &mute) != 1 {
+                Self.setUInt32(device, &mute, 1)
+            }
+            var volume = Self.address(kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeInput, element)
+            if Self.isSettable(device, &volume), let current = Self.getFloat(device, &volume), current > 0 {
+                if rememberVolume, volumes["\(element)"] == nil { volumes["\(element)"] = Double(current) }
+                Self.setFloat(device, &volume, 0)
+            }
+        }
+        if rememberVolume, !volumes.isEmpty {
+            saved[uid] = volumes
+            Prefs.set(saved, Self.savedInputVolumesKey)
+        }
+    }
+
+    private func unmute(_ device: AudioObjectID) {
+        var saved = Self.savedInputVolumes()
+        let uid = Self.deviceUID(device) ?? "\(device)"
+        let volumes = saved[uid] ?? [:]
+        for element in Self.inputElements(device) {
+            var mute = Self.address(kAudioDevicePropertyMute, kAudioDevicePropertyScopeInput, element)
+            if Self.isSettable(device, &mute) { Self.setUInt32(device, &mute, 0) }
+            var volume = Self.address(kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeInput, element)
+            if Self.isSettable(device, &volume), (Self.getFloat(device, &volume) ?? 1) == 0 {
+                Self.setFloat(device, &volume, Float(max(0.1, volumes["\(element)"] ?? 0.75)))
+            }
+        }
+        saved[uid] = nil
+        Prefs.set(saved, Self.savedInputVolumesKey)
+    }
+
+    private static func isSilenced(_ device: AudioObjectID) -> Bool {
+        var silenced = true
+        for element in inputElements(device) {
+            var mute = address(kAudioDevicePropertyMute, kAudioDevicePropertyScopeInput, element)
+            if isSettable(device, &mute), getUInt32(device, &mute) == 0 { silenced = false }
+            var volume = address(kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeInput, element)
+            if isSettable(device, &volume), (getFloat(device, &volume) ?? 0) > 0 { silenced = false }
+        }
+        return silenced
+    }
+
+    /// Re-mutes a device if anything turns it back on while Brim holds the mute.
+    private func watchInput(_ device: AudioObjectID) {
+        for element in Self.inputElements(device) {
+            for selector in [kAudioDevicePropertyMute, kAudioDevicePropertyVolumeScalar] {
+                var address = Self.address(selector, kAudioDevicePropertyScopeInput, element)
+                guard AudioObjectHasProperty(device, &address) else { continue }
+                let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                    MainActor.assumeIsolated {
+                        guard let self, self.holdsInputMute, !Self.isSilenced(device) else { return }
+                        Log.app.info("Microphone \(device) was turned back on while muted; muting it again")
+                        self.silence(device, rememberVolume: false)
+                    }
+                }
+                if AudioObjectAddPropertyListenerBlock(device, &address, .main, block) == noErr {
+                    inputListeners.append((device, address, block))
+                }
+            }
+        }
+    }
+
+    private func removeInputListeners() {
+        for (device, address, block) in inputListeners {
+            var address = address
+            AudioObjectRemovePropertyListenerBlock(device, &address, .main, block)
+        }
+        inputListeners.removeAll()
+    }
+
+    private static func savedInputVolumes() -> [String: [String: Double]] {
+        (UserDefaults.standard.dictionary(forKey: savedInputVolumesKey) as? [String: [String: Double]]) ?? [:]
+    }
+
+    /// Every device that can record.
+    private static func inputDevices() -> [AudioObjectID] {
+        var address = address(kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr else { return [] }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr else { return [] }
+        return ids.filter { inputChannelCount($0) > 0 }
+    }
+
+    private static func inputChannelCount(_ device: AudioObjectID) -> Int {
+        var address = address(kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyScopeInput)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return 0 }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, raw) == noErr else { return 0 }
+        let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+        return list.reduce(0) { $0 + Int($1.mNumberChannels) }
+    }
+
+    /// The main element, then one per channel.
+    private static func inputElements(_ device: AudioObjectID) -> [AudioObjectPropertyElement] {
+        [kAudioObjectPropertyElementMain] + (0..<min(inputChannelCount(device), 16)).map { AudioObjectPropertyElement($0 + 1) }
+    }
+
+    private static func deviceUID(_ device: AudioObjectID) -> String? {
+        var address = address(kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal)
+        var uid: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &uid) == noErr, let uid else { return nil }
+        return uid.takeRetainedValue() as String
     }
 
     // MARK: Device binding
@@ -150,7 +286,10 @@ final class AudioService {
                     switch selector {
                     case kAudioHardwarePropertyDefaultOutputDevice: self?.bindOutputDevice()
                     case kAudioHardwarePropertyDefaultInputDevice: self?.bindInputDevice()
-                    default: self?.refreshOutputDevices()
+                    default:
+                        self?.refreshOutputDevices()
+                        // A microphone plugged in while muted starts muted too.
+                        if self?.holdsInputMute == true { self?.applyInputMute() }
                     }
                 }
             }
@@ -194,9 +333,13 @@ final class AudioService {
 
     private func bindInputDevice() {
         inputDevice = Self.defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
+        if holdsInputMute {
+            isInputMuted = true
+            return
+        }
         var muteAddress = Self.address(kAudioDevicePropertyMute, kAudioDevicePropertyScopeInput)
-        if AudioObjectHasProperty(inputDevice, &muteAddress), let muted = Self.getUInt32(inputDevice, &muteAddress) {
-            isInputMuted = muted != 0
+        if AudioObjectHasProperty(inputDevice, &muteAddress), let muted = Self.getUInt32(inputDevice, &muteAddress), muted != 0 {
+            isInputMuted = true
         } else {
             var volumeAddress = Self.address(kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeInput)
             isInputMuted = (Self.getFloat(inputDevice, &volumeAddress) ?? 1) == 0

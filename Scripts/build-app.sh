@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Builds dist/Brim.app from the Swift package: compiles the app and the media
-# bridge, assembles the bundle, and signs it (ad hoc unless SIGN_IDENTITY is set).
+# bridge, assembles the bundle, and signs it.
+#
+# Signing, in order of preference:
+#   1. SIGN_IDENTITY (and SIGN_KEYCHAIN), as release builds on GitHub Actions set them;
+#   2. the identity from ./Scripts/setup-signing.sh in ~/.brim-signing;
+#   3. ad hoc, with a warning: macOS then forgets Brim's permissions on every rebuild.
 #
 #   CONFIG=debug ./Scripts/build-app.sh
 #   ARCHS="arm64 x86_64" ./Scripts/build-app.sh                  # universal build
@@ -13,6 +18,13 @@ CONFIG="${CONFIG:-release}"
 BUNDLE_ID="${BUNDLE_ID:-dev.brim.Brim}"
 VERSION="${VERSION:-$(tr -d '[:space:]' < "$ROOT/VERSION")}"
 BUILD_NUMBER="${BUILD_NUMBER:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)}"
+SIGN_KEYCHAIN="${SIGN_KEYCHAIN:-}"
+SIGNING_DIR="${BRIM_SIGNING_DIR:-$HOME/.brim-signing}"
+if [[ -z "${SIGN_IDENTITY:-}" && -f "$SIGNING_DIR/identity" && -f "$SIGNING_DIR/brim-signing.keychain-db" ]]; then
+  SIGN_IDENTITY="$(cat "$SIGNING_DIR/identity")"
+  SIGN_KEYCHAIN="$SIGNING_DIR/brim-signing.keychain-db"
+  security unlock-keychain -p "$(cat "$SIGNING_DIR/keychain-password")" "$SIGN_KEYCHAIN"
+fi
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 ARCHS="${ARCHS:-$(uname -m)}"
 DIST="$ROOT/dist"
@@ -53,13 +65,23 @@ xcrun clang -dynamiclib -fobjc-arc -O2 -Wall \
 cp "$ROOT/Bridge/media-bridge.pl" "$APP/Contents/Resources/MediaBridge/media-bridge.pl"
 
 echo "▸ Signing with identity: $SIGN_IDENTITY"
-TIMESTAMP_FLAG="--timestamp"
-[[ "$SIGN_IDENTITY" == "-" ]] && TIMESTAMP_FLAG="--timestamp=none"
-codesign --force "$TIMESTAMP_FLAG" --sign "$SIGN_IDENTITY" \
+SIGN_FLAGS=(--force)
+if [[ "$SIGN_IDENTITY" == "-" ]]; then
+  echo "  ⚠︎ Signing ad hoc: macOS will ask for Brim's permissions again after every build."
+  echo "    Run ./Scripts/setup-signing.sh once to keep them."
+  SIGN_FLAGS+=(--timestamp=none)
+elif [[ -n "$SIGN_KEYCHAIN" ]]; then
+  # A self-signed identity: Apple's timestamp service only stamps Apple-issued ones.
+  SIGN_FLAGS+=(--timestamp=none --keychain "$SIGN_KEYCHAIN")
+else
+  SIGN_FLAGS+=(--timestamp)
+fi
+codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_IDENTITY" \
   "$APP/Contents/Resources/MediaBridge/libBrimMediaBridge.dylib"
-codesign --force "$TIMESTAMP_FLAG" --options runtime \
+codesign "${SIGN_FLAGS[@]}" --options runtime \
   --entitlements "$ROOT/Resources/Brim.entitlements" \
   --sign "$SIGN_IDENTITY" "$APP"
 codesign --verify --strict "$APP"
+codesign -dr - "$APP" 2>&1 | sed -n 's/^designated => /  Designated requirement: /p'
 
 echo "✓ Built $APP"

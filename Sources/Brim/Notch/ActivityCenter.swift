@@ -15,7 +15,7 @@ enum NotchHUD: Equatable {
     case songFound(title: String, artist: String)
     case status(symbol: String, text: String, tint: HUDTint)
     case greeting(String)
-    case notification(bundleID: String, title: String, body: String)
+    case notification(NotchNotice)
 
     /// How long it stays up. Zero means until dismissed.
     var duration: TimeInterval {
@@ -30,7 +30,7 @@ enum NotchHUD: Equatable {
         case .songFound: 6
         case .status: 1.8
         case .greeting: 0.6
-        case .notification: 4.5
+        case .notification(let notice): notice.body.count > 60 ? 7 : 5.5
         }
     }
 
@@ -50,6 +50,17 @@ enum NotchHUD: Equatable {
         case .notification: "notification"
         }
     }
+}
+
+/// A notification mirrored on the closed notch.
+struct NotchNotice: Equatable {
+    let id: String
+    let bundleID: String
+    let appName: String
+    let title: String
+    let body: String
+    /// Brim's own news (an update): a click opens Settings › About instead of an app.
+    var opensUpdates = false
 }
 
 enum HUDTint: Equatable {
@@ -143,7 +154,11 @@ final class ActivityCenter {
             case .songFound: return ClosedLayout(side: musicSide, bottom: 28)
             case .status: return ClosedLayout(side: 62, bottom: 0)
             case .greeting: return ClosedLayout(side: 26, bottom: 30)
-            case .notification: return ClosedLayout(side: 40, bottom: 34)
+            case .notification(let notice):
+                // Wide enough for an app name beside the camera, deep enough for two
+                // lines of message.
+                let twoLines = notice.body.count > 40 || notice.body.contains("\n")
+                return ClosedLayout(side: 66, bottom: notice.body.isEmpty ? 34 : (twoLines ? 62 : 48))
             }
         }
     }

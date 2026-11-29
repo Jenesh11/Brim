@@ -18,8 +18,12 @@ struct ToolsPane: View {
                 ToggleRow(title: "Add captures to the Shelf", detail: "New screenshots and recordings land on the Shelf, ready to drag.", isOn: $settings.capturesToShelf)
                 if permissions.status(.screenRecording) != .granted {
                     RowDivider()
-                    SettingsRow(title: "Screen Recording is needed", detail: "macOS asks the first time you capture.") {
-                        Button("Allow") { permissions.request(.screenRecording) }
+                    let relaunch = permissions.status(.screenRecording) == .needsRelaunch
+                    SettingsRow(
+                        title: relaunch ? "Screen Recording is allowed" : "Screen Recording is needed",
+                        detail: relaunch ? "macOS hands it over when Brim starts again." : "Switch on Brim in Privacy & Security › Screen Recording."
+                    ) {
+                        Button(relaunch ? "Relaunch Brim" : "Allow") { permissions.request(.screenRecording) }
                     }
                 }
             }

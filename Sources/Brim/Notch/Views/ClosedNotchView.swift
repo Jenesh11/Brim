@@ -68,6 +68,7 @@ struct ClosedNotchView: View {
         case .hud(let hud):
             switch hud {
             case .trackChanged, .songFound: hud == .trackChanged ? "art" : "song"
+            case .notification(let notice): "notification-\(notice.id)"
             default: hud.kind
             }
         }
@@ -188,8 +189,11 @@ struct ClosedNotchView: View {
             Image(systemName: "shazam.logo.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.accent)
         case .status(let symbol, _, let tint):
             Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint.color)
-        case .notification(let bundleID, _, _):
-            AppIcon(bundleID: bundleID).frame(width: 18, height: 18)
+        case .notification(let notice):
+            AppIcon(bundleID: notice.bundleID, appName: notice.appName)
+                .frame(width: 22, height: 22)
+                .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
         case .trackChanged, .greeting:
             EmptyView()
         }
@@ -220,11 +224,13 @@ struct ClosedNotchView: View {
             Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.green)
         case .status(_, let text, let tint):
             Text(text).font(.notch(12, weight: .semibold)).foregroundStyle(tint.color).lineLimit(1)
-        case .notification:
-            Image(systemName: "bell.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.secondary)
-                .symbolEffect(.bounce, value: hud)
+        case .notification(let notice):
+            Text(notice.appName.isEmpty ? "Now" : notice.appName)
+                .font(.notch(11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.62))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 6)
         case .trackChanged, .greeting:
             EmptyView()
         }
@@ -279,14 +285,17 @@ struct ClosedNotchView: View {
                     .foregroundStyle(Theme.accent)
             }
             .padding(.bottom, 6)
-        case .hud(.notification(_, let title, let body)):
-            HStack(spacing: 6) {
-                Text(title).font(.notch(12, weight: .bold)).foregroundStyle(.white).lineLimit(1).layoutPriority(1)
-                Text(body).font(.notch(11.5)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
-                Spacer(minLength: 0)
+        case .hud(.notification(let notice)):
+            NotificationCard(notice: notice) {
+                if notice.opensUpdates {
+                    env.showSettings(.about)
+                } else {
+                    env.notifications.open(id: notice.id, bundleID: notice.bundleID, appName: notice.appName)
+                }
+                activities.dismiss(kind: "notification")
             }
-            .padding(.bottom, 8)
-            .onTapGesture { model.open(.notifications) }
+            .id(notice.id)
+            .transition(.modifier(active: SoftAppear(offset: CGSize(width: 0, height: -6), blur: 4, opacity: 0), identity: SoftAppear()))
         case .hud(.greeting(let text)):
             Text(text)
                 .font(.notch(15, weight: .bold))
@@ -396,5 +405,45 @@ extension TimerEngine {
         case .stopwatch: Theme.green
         case .pomodoro: phase.isBreak ? Color(red: 0.35, green: 0.85, blue: 0.85) : Theme.red
         }
+    }
+}
+
+/// A notification's message under the closed notch: who or what it's about, the message
+/// on up to two lines, and a click that opens the conversation.
+private struct NotificationCard: View {
+    let notice: NotchNotice
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(notice.title.isEmpty ? notice.appName : notice.title)
+                    .font(.notch(13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(hovering ? "Open" : "now")
+                    .font(.notch(10.5, weight: .semibold))
+                    .foregroundStyle(hovering ? Theme.accent : .white.opacity(0.4))
+                    .contentTransition(.opacity)
+            }
+            if !notice.body.isEmpty {
+                Text(notice.body)
+                    .font(.notch(12))
+                    .foregroundStyle(.white.opacity(0.74))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 1)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onHover { inside in withAnimation(.easeOut(duration: 0.15)) { hovering = inside } }
+        .onTapGesture(perform: open)
+        .help("Open in \(notice.appName.isEmpty ? "the app" : notice.appName)")
     }
 }

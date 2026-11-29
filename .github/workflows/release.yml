@@ -66,6 +66,36 @@ jobs:
             exit 1
           }
 
+      # Brim's signing identity (see Scripts/setup-signing.sh). Every release signed with
+      # it keeps the same designated requirement, so macOS keeps Brim's permissions across
+      # updates and the updater can tell a genuine release from anything else.
+      - name: Import the signing identity
+        env:
+          SIGNING_P12: ${{ secrets.BRIM_SIGNING_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.BRIM_SIGNING_PASSWORD }}
+        run: |
+          if [[ -z "$SIGNING_P12" || -z "$SIGNING_PASSWORD" ]]; then
+            echo "::warning::BRIM_SIGNING_P12 / BRIM_SIGNING_PASSWORD aren't set, so this release is signed ad hoc and macOS will ask for Brim's permissions again after updating. Run ./Scripts/setup-signing.sh --github to add them."
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/brim-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
+          echo "$SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/brim-signing.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/brim-signing.p12" -k "$KEYCHAIN" -P "$SIGNING_PASSWORD" -T /usr/bin/codesign -f pkcs12 >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          rm -f "$RUNNER_TEMP/brim-signing.p12"
+          IDENTITY="$(security find-certificate -a -Z "$KEYCHAIN" | awk '/SHA-1 hash:/ { print $3; exit }')"
+          if [[ -z "$IDENTITY" ]]; then
+            echo "::error::The signing identity didn't import."
+            exit 1
+          fi
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "SIGN_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          echo "Signing with $IDENTITY"
+
       - name: Build Brim.app (Apple silicon and Intel)
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -76,6 +106,7 @@ jobs:
             exit 1
           }
           lipo -archs dist/Brim.app/Contents/MacOS/Brim
+          codesign -dr - dist/Brim.app
 
       - name: Package
         env:
@@ -103,12 +134,16 @@ jobs:
 
           ## Install
 
-          1. Download **Brim-$VERSION.dmg** below, open it and drag **Brim** to **Applications**.
+          1. Download **Brim-$VERSION.dmg** below, open it and drag **Brim** to **Applications**
+             (replace the old copy if you have one).
           2. Open Brim. It's free and open source but not yet notarized by Apple, so the first time
              macOS says it can't verify it: open **System Settings › Privacy & Security**, scroll down
              and click **Open Anyway** next to Brim, then confirm.
              Or, in Terminal: \`xattr -dr com.apple.quarantine /Applications/Brim.app\`
           3. Brim lives in the notch and the menu bar (the coffee cup). Hover the notch to start.
+
+          From 1.1.0 on, Brim updates itself from these releases in the background, so this is the
+          last time you need to download it by hand.
 
           Needs macOS 14 Sonoma or later. Runs natively on Apple silicon and Intel.
           Liquid Glass needs macOS 26; earlier versions get a frosted-glass look instead.

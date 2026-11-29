@@ -1,15 +1,20 @@
 import AppKit
+import ApplicationServices
 import Observation
 import SQLite3
 
-/// Recent notifications, read (read-only) from macOS's notification store. That store
-/// is private to the system, so Brim needs Full Disk Access to see it; nothing is sent
-/// anywhere or changed.
+/// Notifications from every app, from two sources:
+///
+/// - **Live banners** (needs Accessibility): each banner macOS shows is mirrored on the
+///   notch the moment it appears. This is what makes WhatsApp, Discord and the rest
+///   show up, and it respects Focus — banners macOS holds back, Brim holds back too.
+/// - **macOS's notification store** (needs Full Disk Access): adds history from before
+///   Brim started and exact app identities. Read-only; nothing leaves the Mac.
 @MainActor
 @Observable
 final class NotificationsService {
-    struct Item: Identifiable, Equatable {
-        let id: Int64
+    struct Item: Identifiable, Equatable, Codable {
+        let id: String
         let bundleID: String
         let appName: String
         let title: String
@@ -21,20 +26,28 @@ final class NotificationsService {
     enum Access { case unknown, granted, denied }
 
     private(set) var items: [Item] = []
+    /// Full Disk Access, for the notification store.
     private(set) var access: Access = .unknown
+    /// Accessibility, for live banners.
+    private(set) var isWatchingBanners = false
     var newestFirst = true
     /// New notifications, for the closed notch.
     @ObservationIgnored var onNew: ((Item) -> Void)?
 
+    @ObservationIgnored private let watcher = NotificationBannerWatcher()
     @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private var lastID: Int64 = 0
+    @ObservationIgnored private var lastRecordID: Int64 = 0
     @ObservationIgnored private var lastModified: Date?
+    @ObservationIgnored private var storeItems: [Item] = []
+    @ObservationIgnored private var liveItems: [Item] = Prefs.decoded("notifications.live") ?? []
+    @ObservationIgnored private var banners: [String: AXUIElement] = [:]
     @ObservationIgnored private var clearedBefore = Date(timeIntervalSince1970: Prefs.value("notificationsClearedBefore", 0.0))
+    @ObservationIgnored private var deniedTicks = 0
+    @ObservationIgnored private var running = false
 
     static var databaseURL: URL {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let modern = home.appendingPathComponent("Library/Group Containers/group.com.apple.usernoted/db2/db")
-        return modern
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Group Containers/group.com.apple.usernoted/db2/db")
     }
 
     var visible: [Item] {
@@ -42,8 +55,13 @@ final class NotificationsService {
         return newestFirst ? shown : shown.reversed()
     }
 
-    /// Polls the store's modification time every few seconds; queries only on change.
     func start() {
+        guard !running else { return }
+        running = true
+        watcher.onBanner = { [weak self] banner in self?.receive(banner) }
+        watcher.start()
+        isWatchingBanners = watcher.isAttached
+        merge()
         refresh(announce: false)
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
@@ -52,6 +70,9 @@ final class NotificationsService {
     }
 
     func stop() {
+        running = false
+        watcher.stop()
+        isWatchingBanners = false
         timer?.invalidate()
         timer = nil
     }
@@ -59,7 +80,9 @@ final class NotificationsService {
     func clearAll() {
         clearedBefore = Date()
         Prefs.set(clearedBefore.timeIntervalSince1970, "notificationsClearedBefore")
-        items = items.filter { $0.date > clearedBefore }
+        liveItems.removeAll()
+        Prefs.encode(liveItems, "notifications.live")
+        merge()
     }
 
     func openFullDiskAccessSettings() {
@@ -68,15 +91,51 @@ final class NotificationsService {
         }
     }
 
-    func open(_ item: Item) {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: item.bundleID) {
+    /// Opens the conversation through macOS's banner while it's still up, else the app.
+    func open(id: String, bundleID: String, appName: String) {
+        if let banner = banners[id], NotificationBannerWatcher.press(banner) { return }
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+            ?? NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.bundleURL
+            ?? NSWorkspace.shared.runningApplications.first { $0.localizedName == appName }?.bundleURL
+        if let url {
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
         }
     }
 
-    @ObservationIgnored private var deniedTicks = 0
+    func open(_ item: Item) {
+        open(id: item.id, bundleID: item.bundleID, appName: item.appName)
+    }
+
+    // MARK: Live banners
+
+    private func receive(_ banner: NotificationBannerWatcher.Banner) {
+        isWatchingBanners = true
+        guard banner.bundleID != Bundle.main.bundleIdentifier else { return }
+        let item = Item(
+            id: "live-" + banner.id,
+            bundleID: banner.bundleID ?? "",
+            appName: banner.appName,
+            title: banner.title,
+            subtitle: banner.subtitle,
+            body: banner.body,
+            date: Date()
+        )
+        liveItems.insert(item, at: 0)
+        liveItems = Array(liveItems.prefix(60))
+        banners[item.id] = banner.element
+        if banners.count > 40 {
+            let recent = Set(liveItems.prefix(30).map(\.id))
+            banners = banners.filter { recent.contains($0.key) }
+        }
+        Prefs.encode(liveItems, "notifications.live")
+        merge()
+        onNew?(item)
+    }
+
+    // MARK: Notification store
 
     private func poll() {
+        isWatchingBanners = watcher.isAttached
         if access == .denied {
             // Without access, try again only now and then.
             deniedTicks += 1
@@ -98,23 +157,37 @@ final class NotificationsService {
         }
     }
 
-    private func apply(_ result: [Item]?, announce: Bool) {
+    private func apply(_ result: [(record: Int64, item: Item)]?, announce: Bool) {
         guard let result else {
             access = .denied
             return
         }
         access = .granted
-        let newest = result.map(\.id).max() ?? 0
-        if announce, lastID > 0 {
-            for item in result where item.id > lastID && item.bundleID != Bundle.main.bundleIdentifier {
-                onNew?(item)
+        let newest = result.map(\.record).max() ?? 0
+        // Live banners announce first; the store speaks up only when Brim can't watch
+        // banners (no Accessibility), so nothing shows twice.
+        if announce, lastRecordID > 0, !watcher.isAttached {
+            for entry in result where entry.record > lastRecordID && entry.item.bundleID != Bundle.main.bundleIdentifier {
+                onNew?(entry.item)
             }
         }
-        lastID = max(lastID, newest)
-        if result != items { items = result }
+        lastRecordID = max(lastRecordID, newest)
+        storeItems = result.map(\.item)
+        merge()
     }
 
-    nonisolated private static func query(path: String) -> [Item]? {
+    /// The store's list, plus live banners it doesn't have (yet, or at all).
+    private func merge() {
+        let unmatched = liveItems.filter { live in
+            !storeItems.contains { stored in
+                stored.title == live.title && stored.body == live.body && abs(stored.date.timeIntervalSince(live.date)) < 120
+            }
+        }
+        let merged = (storeItems + unmatched).sorted { $0.date > $1.date }
+        if merged != items { items = merged }
+    }
+
+    nonisolated private static func query(path: String) -> [(record: Int64, item: Item)]? {
         var database: OpaquePointer?
         guard sqlite3_open_v2(path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let database else {
             sqlite3_close(database)
@@ -130,9 +203,9 @@ final class NotificationsService {
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(statement) }
 
-        var result: [Item] = []
+        var result: [(record: Int64, item: Item)] = []
         while sqlite3_step(statement) == SQLITE_ROW {
-            let id = sqlite3_column_int64(statement, 0)
+            let record = sqlite3_column_int64(statement, 0)
             let bundleID = sqlite3_column_text(statement, 1).map { String(cString: $0) } ?? ""
             let delivered = sqlite3_column_double(statement, 3)
             var title = "", subtitle = "", body = ""
@@ -148,15 +221,15 @@ final class NotificationsService {
             guard !(title.isEmpty && body.isEmpty) else { continue }
             let appName = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
                 .map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundleID
-            result.append(Item(
-                id: id,
+            result.append((record, Item(
+                id: "db-\(record)",
                 bundleID: bundleID,
                 appName: appName,
                 title: title,
                 subtitle: subtitle,
                 body: body,
                 date: Date(timeIntervalSinceReferenceDate: delivered)
-            ))
+            )))
         }
         return result
     }

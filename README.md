@@ -107,6 +107,10 @@ A full-quality copy is in [`docs/media/brim-demo.mp4`](docs/media/brim-demo.mp4)
 - Volume HUD, charging / unplugged, low battery and fully charged notices
 - Screen recording in progress (with Stop), keyboard cleaning countdown
 - Unlock animation, Camera Guard alerts, song-identification and capture results
+- **Notifications from every app** — WhatsApp, Discord, Messages, Mail, anything — the moment they
+  arrive: the app's icon and name beside the camera, the message on two lines below. Click to open
+  the conversation. They follow your Focus, like macOS's own banners.
+- Brim's own news: an update on the way, and what changed once it's installed
 - A multilingual hello when Brim starts
 
 ### Lock screen
@@ -123,6 +127,17 @@ permissions a feature still needs), Appearance, Behavior, Popups, Tools, Tabs, H
 Gestures & Keys, Now Playing, Weather & Calendar, System Stats, Timer, Shelf, Clipboard, Quick
 Settings and About. Global shortcuts: **⌃⌥N** toggles the notch, **⌃⌥V** opens clipboard history.
 
+### Private when you share your screen
+The notch stays out of screen sharing, recordings and screenshots — Zoom, Meet, Discord, FaceTime,
+QuickTime — so only you see your music, messages and notifications. Turn on **Show Brim when sharing
+your screen** in Settings › General when you want people to see it.
+
+### Updates itself
+Brim checks its GitHub releases every few hours, downloads a new version in the background, checks
+it against the release's checksum and Brim's signature, and installs it when you step away for a
+minute (or when it quits), then reopens. Nothing to click, and every permission you gave Brim stays
+given. Settings › About has **Check Now** and the switches to turn it off.
+
 ---
 
 ## Install
@@ -134,6 +149,9 @@ Settings and About. Global shortcuts: **⌃⌥N** toggles the notch, **⌃⌥V**
    Brim. (Or run `xattr -dr com.apple.quarantine /Applications/Brim.app` in Terminal.)
 3. Hover the notch to start. Turn on **Open Brim at login** in Settings › General to keep it around.
 
+After that, Brim keeps itself up to date. (Coming from 1.0.0? It can't update itself, so download
+1.1.0 once by hand.)
+
 ## Build from source
 
 Requirements: **macOS 14 Sonoma or later** and **Xcode 16 or later** (Swift 6 toolchain).
@@ -141,8 +159,12 @@ Requirements: **macOS 14 Sonoma or later** and **Xcode 16 or later** (Swift 6 to
 ```bash
 git clone https://github.com/Jenesh11/Brim.git
 cd Brim
-make run        # builds dist/Brim.app, signs it ad hoc, and launches it
+./Scripts/setup-signing.sh   # once: a local signing identity, so macOS remembers permissions
+make run        # builds dist/Brim.app, signs it, and launches it
 ```
+
+Without `setup-signing.sh`, builds are signed ad hoc, and macOS treats each rebuild as a new app:
+Screen Recording, Accessibility and Full Disk Access have to be given again every time.
 
 Other targets:
 
@@ -167,10 +189,16 @@ Brim asks only when you use a feature that needs it:
 | Calendars | Up Next on Home (read-only) |
 | Location | Weather for where you are (or type a city instead) |
 | Camera | The camera mirror card, only while it's on |
-| Screen Recording | Capture Text and screen recording |
-| Accessibility | Clean Keyboard (holding back key presses) |
+| Screen Recording | Capture Text, screenshots and screen recording |
+| Accessibility | Live notifications from every app, typing emoji into other apps, Clean Keyboard |
+| Full Disk Access (optional) | Notification history from before Brim started |
 
-Settings › General lists anything still missing, each with an **Allow** button. Run
+Settings › General lists anything still missing, each with an **Allow** button. macOS ties Screen
+Recording, Accessibility and Full Disk Access to an app's signature, so a grant made for an older
+build can look switched on in System Settings while doing nothing. **Allow** clears Brim's stale
+entry first, asks again, and waits for you to switch it on; Screen Recording then offers **Relaunch
+Brim**, since macOS hands it over only at launch. Releases are all signed with the same identity,
+so permissions survive updates. Run
 `Brim.app/Contents/MacOS/Brim --diagnostics` to print what Brim can read on your Mac.
 
 ---
@@ -222,6 +250,12 @@ only for features you can see and turn off:
 - **Weather** — your location, rounded to about a kilometre (or the city you typed), goes to
   [Open-Meteo](https://open-meteo.com) once you've set a location.
 - Spotify artwork, in the fallback media path.
+- **Updates** — every few hours Brim asks GitHub's API for the latest release (no identifiers
+  besides Brim's version in the user agent), and downloads it from GitHub when there's a new one.
+  Turn it off in Settings › About.
+
+Notifications are read from the banners macOS shows and from macOS's own notification store, on
+your Mac only. Nothing about them is sent anywhere.
 
 Clipboard history skips content that apps mark as concealed or transient — which is what password
 managers do — and anything copied in apps you exclude.

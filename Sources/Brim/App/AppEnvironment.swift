@@ -45,6 +45,7 @@ final class AppEnvironment {
     let clipboard: ClipboardService
     let activities: ActivityCenter
     let notch: NotchModel
+    let updates: UpdateService
 
     @ObservationIgnored private var notchController: NotchWindowController?
     @ObservationIgnored private(set) var lockScreenController: LockScreenController?
@@ -63,6 +64,12 @@ final class AppEnvironment {
         weather = WeatherService(settings: settings)
         activities = ActivityCenter(settings: settings, nowPlaying: nowPlaying, timer: timer, capture: capture, cleaning: cleaning)
         notch = NotchModel(settings: settings, activities: activities)
+        updates = UpdateService(settings: settings)
+    }
+
+    private var isDemoOrSnapshot: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("--demo") || arguments.contains("--snapshot") || arguments.contains("--snapshot-hud")
     }
 
     func start() {
@@ -84,11 +91,12 @@ final class AppEnvironment {
         lockScreenController = LockScreenController(env: self)
         statusItem = StatusItemController(env: self)
 
+        if !isDemoOrSnapshot { updates.start() }
+
         observeContinuously { [weak self] in self?.updateHotKeys() }
-        observeContinuously { [weak self] in
-            guard let self else { return }
-            if self.settings.notificationActivity { self.notifications.start() } else { self.notifications.stop() }
-        }
+        // Always on (it's event-driven and cheap) so the Notifications tab fills even with the
+        // notch popups off; `notificationActivity` decides only whether the notch shows them.
+        notifications.start()
         observeContinuously { [weak self] in
             guard let self else { return }
             _ = self.settings.clipboardLimit
@@ -96,7 +104,8 @@ final class AppEnvironment {
         }
 
         let isDemo = ProcessInfo.processInfo.arguments.contains("--demo")
-        if settings.helloIntro, !isDemo {
+        let isSnapshot = ProcessInfo.processInfo.arguments.contains("--snapshot-hud")
+        if settings.helloIntro, !isDemo, !isSnapshot {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
                 self?.activities.playGreeting()
             }
@@ -156,6 +165,27 @@ final class AppEnvironment {
                 NSApp.terminate(nil)
             }
         }
+        // Development aid: `Brim --snapshot-hud <file.png> [notification|update|updated]`
+        // renders a sample notice on the closed notch to a PNG and quits.
+        if let flag = arguments.firstIndex(of: "--snapshot-hud"), flag + 1 < arguments.count {
+            let url = URL(fileURLWithPath: arguments[flag + 1])
+            let style = flag + 2 < arguments.count ? arguments[flag + 2] : "notification"
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                let samples: [String: NotchNotice] = [
+                    "notification": NotchNotice(id: "sample", bundleID: "com.apple.MobileSMS", appName: "Messages", title: "Maya",
+                                                body: "Running ten minutes late — save me a seat near the front? Bringing the slides."),
+                    "short": NotchNotice(id: "sample-short", bundleID: "com.apple.MobileSMS", appName: "Messages", title: "Maya", body: "On my way!"),
+                    "update": NotchNotice(id: "update", bundleID: Bundle.main.bundleIdentifier ?? "", appName: "Brim", title: "Brim 1.2.0 is here",
+                                          body: "Downloading in the background — Brim updates itself when you take a break.", opensUpdates: true),
+                ]
+                self.activities.show(.notification(samples[style] ?? samples["notification"]!), duration: 30)
+                try? await Task.sleep(nanoseconds: 1_400_000_000)
+                self.notchController?.snapshot(to: url)
+                NSApp.terminate(nil)
+            }
+        }
         if !settings.hasLaunchedBefore {
             settings.hasLaunchedBefore = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 6.2) { [weak self] in
@@ -181,6 +211,9 @@ final class AppEnvironment {
         prompter.stop()
         notifications.stop()
         notchController?.tearDown()
+        updates.stop()
+        // A downloaded update goes in as Brim quits, ready for next time.
+        updates.installOnQuit()
     }
 
     // MARK: Actions
@@ -345,7 +378,81 @@ final class AppEnvironment {
 
         notifications.onNew = { [weak self] item in
             guard let self, self.settings.notificationActivity, !self.notch.isOpen, !self.screenLock.isLocked else { return }
-            self.activities.show(.notification(bundleID: item.bundleID, title: item.title.isEmpty ? item.appName : item.title, body: item.body))
+            let body = [item.subtitle, item.body].filter { !$0.isEmpty }.joined(separator: " · ")
+            self.activities.show(.notification(NotchNotice(
+                id: item.id,
+                bundleID: item.bundleID,
+                appName: item.appName,
+                title: item.title,
+                body: body
+            )))
+        }
+
+        audio.onInputMuteChange = { [weak self] muted in
+            guard let self, !self.notch.isOpen else { return }
+            self.activities.show(.status(
+                symbol: muted ? "mic.slash.fill" : "mic.fill",
+                text: muted ? "Mic muted" : "Mic on",
+                tint: muted ? .red : .green
+            ), duration: 1.8)
+        }
+
+        updates.isQuietMoment = { [weak self] in
+            guard let self else { return false }
+            guard !self.notch.isOpen, !self.screenLock.isLocked, !self.capture.isRecording,
+                  !self.prompter.isRunning, !self.cleaning.isKeyboardLocked
+            else { return false }
+            // Away from the keyboard for a little while; longer if a shell is open in
+            // the Terminal tab, since reopening ends it.
+            let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+            return idle > (self.terminal.isRunning ? 15 * 60 : 90)
+        }
+
+        updates.onEvent = { [weak self] event in
+            guard let self, !self.screenLock.isLocked else { return }
+            switch event {
+            case .found(let release, let installsItself):
+                guard !self.notch.isOpen else { return }
+                self.activities.show(.notification(NotchNotice(
+                    id: "update-\(release.version)",
+                    bundleID: Bundle.main.bundleIdentifier ?? "",
+                    appName: "Brim",
+                    title: "Brim \(release.version) is here",
+                    body: installsItself
+                        ? "Downloading in the background — Brim updates itself when you take a break."
+                        : "Click to see what's new and install it.",
+                    opensUpdates: true
+                )), duration: 6)
+            case .installing(let release):
+                self.notch.close()
+                self.activities.show(.status(symbol: "arrow.triangle.2.circlepath", text: "Updating to \(release.version)", tint: .accent), duration: 3)
+            case .updated(let version, let notes):
+                let highlight = notes
+                    .split(whereSeparator: \.isNewline)
+                    .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "-*# ")) }
+                    .first { !$0.isEmpty && !$0.lowercased().hasPrefix("brim") }
+                self.activities.show(.notification(NotchNotice(
+                    id: "updated-\(version)",
+                    bundleID: Bundle.main.bundleIdentifier ?? "",
+                    appName: "Brim",
+                    title: "Updated to Brim \(version)",
+                    body: highlight.map { String($0.prefix(110)) } ?? "Everything you've allowed is still allowed.",
+                    opensUpdates: true
+                )), duration: 6.5)
+            }
+        }
+
+        permissions.onGranted = { [weak self] kind in
+            guard let self else { return }
+            switch kind {
+            case .fullDiskAccess: self.notifications.refresh(announce: false)
+            case .screenRecording where self.permissions.status(.screenRecording) == .needsRelaunch:
+                // Settings shows "Relaunch Brim"; macOS hands Screen Recording to new launches only.
+                self.showSettings(.general)
+                return
+            default: break
+            }
+            self.activities.show(.status(symbol: "checkmark.seal.fill", text: "\(kind.title) on", tint: .green), duration: 2.2)
         }
 
         songID.onResult = { [weak self] state in

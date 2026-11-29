@@ -151,7 +151,13 @@ struct GeneralPane: View {
                     .frame(width: 210)
                 }
                 RowDivider()
-                ToggleRow(title: "Hide from screen recordings", detail: "Screenshots, recordings and screen sharing won't capture the notch.", isOn: $settings.hideFromScreenCapture)
+                ToggleRow(
+                    title: "Show Brim when sharing your screen",
+                    detail: settings.showInScreenSharing
+                        ? "People watching your screen share, recordings and screenshots see the notch."
+                        : "Off: screen sharing (Zoom, Meet, Discord, FaceTime…), recordings and screenshots leave the notch out. Only you see it.",
+                    isOn: $settings.showInScreenSharing
+                )
                 RowDivider()
                 ToggleRow(title: "Haptic feedback", detail: "A light tap from the trackpad when the notch opens or you switch tabs.", isOn: $settings.hapticFeedback)
             }
@@ -186,14 +192,42 @@ private struct PermissionRow: View {
                 .frame(width: 30, height: 30)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.orange.gradient))
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(kind.title) Needs Access").fontWeight(.medium)
-                Text(kind.reason).font(.callout).foregroundStyle(.secondary)
+                Text(headline).fontWeight(.medium)
+                Text(detail).font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
-            Button(permissions.status(kind) == .denied ? "Open Settings" : "Allow", action: action)
+            if permissions.waitingFor == kind {
+                ProgressView().controlSize(.small)
+            }
+            switch permissions.status(kind) {
+            case .needsRelaunch:
+                Button("Relaunch Brim", action: action).keyboardShortcut(.defaultAction)
+            case .denied:
+                Button("Open Settings", action: action)
+            default:
+                if kind.tccService != nil, permissions.waitingFor == kind {
+                    Button("Open Settings") { permissions.openSettings(kind) }
+                } else {
+                    Button("Allow", action: action)
+                }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
+    }
+
+    private var headline: String {
+        permissions.status(kind) == .needsRelaunch ? "\(kind.title) Is Allowed" : "\(kind.title) Needs Access"
+    }
+
+    private var detail: String {
+        if permissions.status(kind) == .needsRelaunch {
+            return "macOS hands it over when Brim starts again."
+        }
+        if permissions.waitingFor == kind {
+            return "Switch on Brim in System Settings › Privacy & Security › \(kind.title)."
+        }
+        return kind.reason
     }
 }
 
@@ -482,7 +516,7 @@ struct ActivitiesPane: View {
                 RowDivider()
                 ToggleRow(title: "Unlock", detail: "A quick open-lock when you unlock your Mac.", isOn: $settings.unlockActivity)
                 RowDivider()
-                ToggleRow(title: "Notifications", detail: "Mirror new notifications on the notch. Needs Full Disk Access to read them.", isOn: $settings.notificationActivity)
+                ToggleRow(title: "Notifications", detail: "Show every app's new notifications on the notch — WhatsApp, Discord, Messages and the rest. Click one to open the conversation. Needs Accessibility.", isOn: $settings.notificationActivity)
             }
             SettingsSection(title: "Privacy", footer: "Camera Guard listens only for the camera and microphone turning on — it never sees or hears anything.") {
                 ToggleRow(
@@ -779,6 +813,7 @@ struct AboutPane: View {
             if let url = AppInfo.repositoryURL {
                 Link("View on GitHub", destination: url)
             }
+            UpdatesSection()
             SettingsSection(title: "Diagnostics") {
                 SettingsRow(title: "Now Playing source") {
                     Text(nowPlaying.providerName.isEmpty ? "Starting…" : nowPlaying.providerName).foregroundStyle(.secondary)
@@ -801,6 +836,73 @@ struct AboutPane: View {
             }
         } message: {
             Text("Your clipboard history and shelf are kept.")
+        }
+    }
+}
+
+private struct UpdatesSection: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(UpdateService.self) private var updates
+
+    var body: some View {
+        @Bindable var settings = settings
+        SettingsSection(title: "Updates", footer: "Updates come from Brim's GitHub releases. Each one is checked against its checksum and signature before it's installed, and keeps every permission you've given Brim.") {
+            SettingsRow(title: title, detail: updates.statusText) {
+                action
+            }
+            if case .downloading(_, let progress) = updates.phase {
+                ProgressView(value: progress)
+                    .progressViewStyle(.linear)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+            }
+            RowDivider()
+            ToggleRow(title: "Check for updates automatically", detail: "Every few hours, and after your Mac wakes.", isOn: $settings.checkForUpdates)
+            RowDivider()
+            ToggleRow(
+                title: "Install updates automatically",
+                detail: "Downloads in the background and installs when you step away for a minute, or when Brim quits. Brim reopens by itself.",
+                isOn: $settings.autoInstallUpdates
+            )
+        }
+    }
+
+    private var title: String {
+        switch updates.phase {
+        case .available(let release, _), .downloading(let release, _), .ready(let release), .installing(let release):
+            "Brim \(release.version)"
+        case .failed:
+            "Couldn't check for updates"
+        default:
+            "Brim \(AppInfo.version)"
+        }
+    }
+
+    @ViewBuilder
+    private var action: some View {
+        switch updates.phase {
+        case .checking:
+            ProgressView().controlSize(.small)
+        case .available(let release, _):
+            HStack(spacing: 8) {
+                Link("Release Notes", destination: release.page)
+                if release.archive != nil {
+                    Button("Download and Install") { updates.download(release) }
+                } else {
+                    Button("Download") { NSWorkspace.shared.open(release.page) }
+                }
+            }
+        case .downloading:
+            ProgressView().controlSize(.small)
+        case .ready(let release):
+            HStack(spacing: 8) {
+                Link("Release Notes", destination: release.page)
+                Button("Restart to Update") { updates.install() }.keyboardShortcut(.defaultAction)
+            }
+        case .installing:
+            ProgressView().controlSize(.small)
+        default:
+            Button("Check Now") { updates.check(userInitiated: true) }
         }
     }
 }
