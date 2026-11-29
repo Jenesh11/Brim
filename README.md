@@ -119,7 +119,7 @@ Settings and About. Global shortcuts: **⌃⌥N** toggles the notch, **⌃⌥V**
 Requirements: **macOS 14 Sonoma or later** and **Xcode 16 or later** (Swift 6 toolchain).
 
 ```bash
-git clone <this repository>
+git clone https://github.com/Jenesh11/Brim.git
 cd Brim
 make run        # builds dist/Brim.app, signs it ad hoc, and launches it
 ```

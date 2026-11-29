@@ -14,8 +14,7 @@ enum AppInfo {
     static let name = "Brim"
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev" }
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0" }
-    /// Set once the project has a public repository.
-    static let repositoryURL: URL? = nil
+    static let repositoryURL: URL? = URL(string: "https://github.com/Jenesh11/Brim")
 
     /// Brim's folder in Application Support, created on first use.
     static var supportDirectory: URL {
